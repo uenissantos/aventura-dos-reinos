@@ -27,3 +27,11 @@ Depois de tocar em **Exibir na TV**, teste primeiro no Chrome do próprio celula
 - `http://127.0.0.1:8080/health` deve mostrar `OK - Aventura dos Reinos servidor ativo`.
 - `http://IP-DO-CELULAR:8080/health` deve mostrar a mesma mensagem.
 Se o primeiro endereço não responder, o servidor não iniciou. Se o primeiro responder e o segundo não, verifique a rede local/VPN ou isolamento de clientes Wi-Fi. Na TV, abra `http://IP-DO-CELULAR:8080/tv.html`.
+
+
+## Atualização de jogabilidade e áudio
+- O reconhecimento de voz agora é acionado uma vez por toque em “Ouvir jogada”; não reinicia automaticamente após cada frase, evitando o ciclo repetitivo de bipes do SpeechRecognizer.
+- O comando só movimenta o personagem da vez e exige exatamente um número de 1 a 6. Comando ambíguo ou nome de outro jogador não movimenta nenhuma peça.
+- Casas de armadilha continuam sendo a única causa normal de recuo; o aplicativo informa explicitamente a casa de entrada e a casa de destino.
+- O tabuleiro foi redesenhado como trilha serpentina de 60 casas com perspectiva 3D, relevo e visual de casas alternadas inspirado em tabuleiro de xadrez.
+- A preferência por reconhecimento offline é solicitada ao serviço Android, mas a disponibilidade depende do pacote de reconhecimento de voz instalado no aparelho.
