@@ -20,3 +20,10 @@ Projeto Android com tabuleiro de 60 casas, seis personagens, partidas de 2 a 4 j
 - O reconhecimento de voz depende do serviço de fala instalado no Android e pode exigir internet conforme o aparelho e o provedor. O modo de movimento manual não depende desse serviço.
 - Para TV, celular e TV precisam estar na mesma rede Wi-Fi e a rede deve permitir tráfego entre dispositivos.
 - O estado da partida é servido apenas na rede local; não há integração com servidor externo.
+
+
+## Diagnóstico do espelhamento (versão corrigida)
+Depois de tocar em **Exibir na TV**, teste primeiro no Chrome do próprio celular:
+- `http://127.0.0.1:8080/health` deve mostrar `OK - Aventura dos Reinos servidor ativo`.
+- `http://IP-DO-CELULAR:8080/health` deve mostrar a mesma mensagem.
+Se o primeiro endereço não responder, o servidor não iniciou. Se o primeiro responder e o segundo não, verifique a rede local/VPN ou isolamento de clientes Wi-Fi. Na TV, abra `http://IP-DO-CELULAR:8080/tv.html`.

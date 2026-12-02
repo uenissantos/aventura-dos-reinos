@@ -40,9 +40,17 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopVoice() { runOnUiThread { stopListening() } }
         @JavascriptInterface fun enableTv(): String {
             return try {
-                if (server == null) { server = BoardServer(assets); server!!.start() }
-                "http://${wifiIp()}:8080/tv.html"
-            } catch (e: Exception) { "ERRO: ${e.message ?: "servidor local indisponível"}" }
+                if (server == null || server?.isRunning() != true) {
+                    server?.stop()
+                    val candidate = BoardServer(assets, 8080)
+                    candidate.start()
+                    if (!candidate.isRunning()) throw IllegalStateException("Servidor não ficou ativo")
+                    server = candidate
+                }
+                val ip = wifiIp()
+                if (ip == "0.0.0.0" || ip == "127.0.0.1") throw IllegalStateException("Conecte o celular ao Wi-Fi antes de ativar a TV")
+                "http://$ip:8080/tv.html"
+            } catch (e: Exception) { "ERRO AO INICIAR SERVIDOR: ${e.message ?: "servidor local indisponível"}" }
         }
     }
 
