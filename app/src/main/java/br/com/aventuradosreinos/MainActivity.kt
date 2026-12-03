@@ -5,7 +5,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.WindowManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -18,11 +22,14 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var speech: SpeechRecognizer? = null
     private var listening = false
+    private var voiceWanted = false
+    private val handler = Handler(Looper.getMainLooper())
     private var permissionPending = false
     private var server: BoardServer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         web = WebView(this)
         setContentView(web)
         web.settings.javaScriptEnabled = true
@@ -35,8 +42,8 @@ class MainActivity : Activity() {
 
     inner class Bridge {
         @JavascriptInterface fun publishState(json: String) { server?.updateState(json) }
-        @JavascriptInterface fun startVoice() { runOnUiThread { startSingleRecognition() } }
-        @JavascriptInterface fun stopVoice() { runOnUiThread { stopListening() } }
+        @JavascriptInterface fun startVoice() { runOnUiThread { startContinuous() } }
+        @JavascriptInterface fun stopVoice() { runOnUiThread { stopContinuous() } }
         @JavascriptInterface fun enableTv(): String {
             return try {
                 if (server == null || server?.isRunning() != true) {
@@ -56,10 +63,38 @@ class MainActivity : Activity() {
         }
     }
 
-    // SpeechRecognizer é de disparo único. Não reiniciamos automaticamente:
-    // isso evita o ciclo de bipes de desconectar/conectar a cada frase.
-    private fun startSingleRecognition() {
-        if (listening) return
+    // Escuta contínua: reinicia o reconhecedor automaticamente enquanto o microfone estiver ligado.
+    private val restart = Runnable { listenOnce() }
+
+    private val listener = object : RecognitionListener {
+        override fun onReadyForSpeech(p: Bundle?) { sendVoiceStatus("Ouvindo… diga: mago 5") }
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(v: Float) {}
+        override fun onBufferReceived(b: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+        override fun onError(error: Int) {
+            listening = false
+            if (!voiceWanted) return
+            when (error) {
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopContinuous("Permissão do microfone negada.")
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> scheduleRestart(100, false)
+                else -> scheduleRestart(700, true)
+            }
+        }
+        override fun onResults(results: Bundle?) {
+            listening = false
+            val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            if (!list.isNullOrEmpty()) {
+                val arr = org.json.JSONArray(list)
+                web.evaluateJavascript("window.onVoiceResult && window.onVoiceResult($arr);", null)
+            }
+            scheduleRestart(100, false)
+        }
+        override fun onPartialResults(b: Bundle?) {}
+        override fun onEvent(t: Int, b: Bundle?) {}
+    }
+
+    private fun startContinuous() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionPending = true
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 42)
@@ -67,49 +102,74 @@ class MainActivity : Activity() {
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             sendVoiceStatus("Reconhecimento de voz indisponível neste aparelho.")
+            sendVoiceState(false)
             return
         }
+        voiceWanted = true
+        sendVoiceState(true)
+        setMuted(true)
+        listenOnce()
+    }
+
+    private fun listenOnce() {
+        if (!voiceWanted || listening) return
         try {
-            if (speech == null) speech = SpeechRecognizer.createSpeechRecognizer(this)
-            listening = true
-            sendVoiceStatus("Ouvindo uma jogada… fale o personagem e o número.")
-            speech?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(error: Int) {
-                    listening = false
-                    sendVoiceStatus("Não entendi. Toque em Ouvir jogada e tente novamente.")
-                    try { speech?.cancel() } catch (_: Exception) {}
-                }
-                override fun onResults(results: Bundle?) {
-                    listening = false
-                    val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!phrase.isNullOrBlank()) {
-                        web.evaluateJavascript(
-                            "window.onVoiceResult && window.onVoiceResult(${org.json.JSONObject.quote(phrase)});",
-                            null
-                        )
-                        sendVoiceStatus("Comando recebido: $phrase")
-                    } else sendVoiceStatus("Não reconheci a frase. Toque em Ouvir jogada novamente.")
-                }
-                override fun onPartialResults(b: Bundle?) {}
-                override fun onEvent(t: Int, b: Bundle?) {}
-            })
+            if (speech == null) {
+                speech = SpeechRecognizer.createSpeechRecognizer(this)
+                speech?.setRecognitionListener(listener)
+            }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
             }
+            listening = true
             speech?.startListening(intent)
         } catch (e: Exception) {
             listening = false
-            sendVoiceStatus("Falha ao iniciar o microfone. Tente novamente.")
+            scheduleRestart(900, true)
         }
+    }
+
+    private fun scheduleRestart(delay: Long, recreate: Boolean) {
+        if (!voiceWanted) return
+        handler.removeCallbacks(restart)
+        if (recreate) {
+            try { speech?.destroy() } catch (_: Exception) {}
+            speech = null
+            listening = false
+        }
+        handler.postDelayed(restart, delay)
+    }
+
+    private fun stopContinuous(message: String = "Desligada") {
+        voiceWanted = false
+        listening = false
+        handler.removeCallbacks(restart)
+        try { speech?.cancel() } catch (_: Exception) {}
+        setMuted(false)
+        sendVoiceState(false)
+        sendVoiceStatus(message)
+    }
+
+    // Silencia o "bip" do reconhecedor enquanto o microfone está ligado.
+    private var muted = false
+    private fun setMuted(on: Boolean) {
+        if (muted == on) return
+        muted = on
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        val dir = if (on) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
+        for (st in intArrayOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)) {
+            try { am.adjustStreamVolume(st, dir, 0) } catch (_: Exception) {}
+        }
+    }
+
+    private fun sendVoiceState(on: Boolean) {
+        runOnUiThread { if (::web.isInitialized) web.evaluateJavascript("window.onVoiceState && window.onVoiceState($on);", null) }
     }
 
     private fun sendVoiceStatus(message: String) {
@@ -123,17 +183,26 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun stopListening() {
-        listening = false
-        try { speech?.cancel() } catch (_: Exception) {}
-        sendVoiceStatus("Microfone parado.")
+    override fun onPause() {
+        super.onPause()
+        if (voiceWanted) {
+            handler.removeCallbacks(restart)
+            try { speech?.cancel() } catch (_: Exception) {}
+            listening = false
+        }
+        setMuted(false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (voiceWanted) { setMuted(true); listenOnce() }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 42 && permissionPending) {
             permissionPending = false
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startSingleRecognition()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startContinuous()
             else sendVoiceStatus("Permissão do microfone negada.")
         }
     }
@@ -148,8 +217,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        stopListening()
-        speech?.destroy()
+        voiceWanted = false
+        handler.removeCallbacks(restart)
+        setMuted(false)
+        try { speech?.destroy() } catch (_: Exception) {}
         server?.stop()
         web.destroy()
         super.onDestroy()

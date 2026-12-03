@@ -1,1 +1,14 @@
-const bridges={6:14,16:23,27:35,39:48},traps={9:5,18:12,31:24,43:36,54:47};async function poll(){try{let r=await fetch('/api/state',{cache:'no-store'});if(r.ok){let s=await r.json(),h='';for(let row=0;row<6;row++)for(let c=0;c<10;c++){let n=row%2===0?row*10+c+1:row*10+10-c,mark=bridges[n]?'🌉':traps[n]?'🕳️':n===60?'🏰':'';h+=`<div class="tile ${mark?'special':''}">${n}<span class="mark">${mark}</span><div class="tokens">${(s.players||[]).filter(p=>p.pos===n).map(p=>p.emoji).join('')}</div></div>`}document.getElementById('board').innerHTML=h;document.getElementById('players').innerHTML=(s.players||[]).map(p=>`<div class="player"><b>${p.emoji} ${p.name}</b><strong>Casa ${p.pos}</strong></div>`).join('')||'Aguardando jogadores';document.getElementById('tvTurn').textContent=s.winner?'🏆 '+s.winner+' venceu!':s.players?.length?'Vez de '+s.players[s.turn]?.name:'Aguardando partida…'}}catch(e){}setTimeout(poll,700)}poll();
+const stage=document.getElementById('stage'),box=document.getElementById('box');
+const board=createBoard(stage,true);let scale=1;
+function layout(){const r=MAP_W/MAP_H,w=Math.min(box.clientWidth,box.clientHeight*r)*scale*0.98;stage.style.width=w+'px';board.fit()}
+addEventListener('resize',layout);layout();
+async function poll(){
+ try{const r=await fetch('/api/state',{cache:'no-store'});if(r.ok){const s=await r.json();
+  if(s.tvScale&&s.tvScale!==scale){scale=s.tvScale;layout()}
+  board.update(s);
+  document.getElementById('players').innerHTML=(s.players||[]).map(p=>`<span class="chip">${p.name}: ${p.pos}</span>`).join('');
+  document.getElementById('tvTurn').textContent=s.winner?'🏆 '+s.winner+' venceu!':(s.players&&s.players.length?'Vez de '+s.players[s.turn].name:'Aguardando partida…');
+ }}catch(e){}
+ setTimeout(poll,110);
+}
+poll();

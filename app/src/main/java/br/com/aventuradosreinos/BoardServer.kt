@@ -72,6 +72,9 @@ class BoardServer(private val assets: AssetManager, private val port: Int = 8080
                                     asset.endsWith(".html") -> "text/html; charset=utf-8"
                                     asset.endsWith(".css") -> "text/css; charset=utf-8"
                                     asset.endsWith(".js") -> "application/javascript; charset=utf-8"
+                                    asset.endsWith(".png") -> "image/png"
+                                    asset.endsWith(".jpg") -> "image/jpeg"
+                                    asset.endsWith(".webp") -> "image/webp"
                                     else -> "application/octet-stream"
                                 }
                                 respond(output, "200 OK", mime, bytes)
