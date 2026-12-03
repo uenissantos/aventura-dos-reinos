@@ -1,10 +1,10 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aventura dos Reinos</title><link rel="stylesheet" href="style.css"></head><body><main class="app">
-<header><div><small>JOGO DE TABULEIRO</small><h1>🦖 Aventura dos Reinos</h1></div><button id="tvBtn" class="alt">📺 Exibir na TV</button></header>
+<header><div><small>JOGO DE TABULEIRO</small><h1>🦖 Aventura dos Reinos</h1></div><div><button id="tvBtn" class="alt">📺 Exibir na TV</button><button id="scoreBtn" class="alt">📊 Placar</button><button id="musicBtn" class="alt">🎵 Música</button><button id="exitBtn" class="alt">⏻ Encerrar app</button></div></header>
 <section class="panel"><h2>Escolha 2 a 4 aventureiros</h2><div id="characterChoices" class="choices"></div><button id="startBtn">Começar aventura</button><button id="resetBtn" class="alt">Reiniciar</button></section>
 <section class="panel status"><div><small>VEZ DE</small><b id="currentTurn">Configure os jogadores</b></div><div><small>VOZ</small><b id="voiceStatus">Desligada</b></div><button id="voiceBtn" class="alt">🎙️ Ligar microfone</button></section>
-<section class="panel"><h2>Mapa · 79 casas</h2><p class="voice-hint">Ligue o microfone uma vez e fale: “Mago 5”, “Anjo 2”, “Guerreiro 4”, “Dinossauro 6”.</p>
+<section class="panel"><h2>Mapa · 79 casas + FIM</h2><p class="voice-hint">Ligue o microfone uma vez e fale: “Mago 5”, “Anjo 2”, “Guerreiro 4”, “Dinossauro 6”.</p>
 <div class="sizes"><b>Mapa no celular</b><span id="phoneSizes"></span></div><div class="sizes"><b>Mapa na TV</b><span id="tvSizes"></span></div>
-<div id="stageBox"><div id="stage" class="stage"></div></div><p class="voice-hint">🕳️ Buraco negro: volta de 3 a 10 casas · Atalhos: 4⇄10, 21⇄25, 60⇄68</p></section>
+<div id="stageBox"><div id="stage" class="stage"></div></div><p class="voice-hint">🕳️ Buraco negro: volta de 3 a 10 casas · Atalhos: 4⇄10, 21⇄25, 60⇄68 · 🪧 11 e 33: volta ao início · 🕳️ alçapão na 79: perde a vez</p></section>
 <section class="panel"><h2>Jogadores</h2><div id="players"></div><h2>Mover (só para frente)</h2><div class="manual"><b id="manualWho">—</b><span id="manualBtns"></span></div></section>
-<div id="message" class="message">Prepare sua aventura!</div></main>
+<div id="message" class="message">Prepare sua aventura!</div></main><div id="overlay" class="overlay"></div><audio id="bgm" loop preload="auto" src="img/musica.mp3"></audio>
 <script src="board.js"></script><script src="game.js"></script></body></html>

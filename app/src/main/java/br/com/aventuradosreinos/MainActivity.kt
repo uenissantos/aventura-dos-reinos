@@ -6,7 +6,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
@@ -23,6 +25,7 @@ class MainActivity : Activity() {
     private var speech: SpeechRecognizer? = null
     private var listening = false
     private var voiceWanted = false
+    private var resumed = false
     private val handler = Handler(Looper.getMainLooper())
     private var permissionPending = false
     private var server: BoardServer? = null
@@ -34,6 +37,11 @@ class MainActivity : Activity() {
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        web.settings.mediaPlaybackRequiresUserGesture = false
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        startGameService()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 43)
         web.webChromeClient = WebChromeClient()
         web.webViewClient = WebViewClient()
         web.addJavascriptInterface(Bridge(), "AndroidGame")
@@ -42,6 +50,12 @@ class MainActivity : Activity() {
 
     inner class Bridge {
         @JavascriptInterface fun publishState(json: String) { server?.updateState(json) }
+        @JavascriptInterface fun tvConnected(): Boolean {
+            val sv = server ?: return false
+            return sv.isRunning() && System.currentTimeMillis() - sv.lastPoll < 4000
+        }
+        @JavascriptInterface fun setPhoneMusic(on: Boolean) { runOnUiThread { phoneMusic = on; applyMute() } }
+        @JavascriptInterface fun exitApp() { runOnUiThread { shutdownAll() } }
         @JavascriptInterface fun startVoice() { runOnUiThread { startContinuous() } }
         @JavascriptInterface fun stopVoice() { runOnUiThread { stopContinuous() } }
         @JavascriptInterface fun enableTv(): String {
@@ -106,8 +120,9 @@ class MainActivity : Activity() {
             return
         }
         voiceWanted = true
+        startGameService()
         sendVoiceState(true)
-        setMuted(true)
+        applyMute()
         listenOnce()
     }
 
@@ -151,22 +166,26 @@ class MainActivity : Activity() {
         listening = false
         handler.removeCallbacks(restart)
         try { speech?.cancel() } catch (_: Exception) {}
-        setMuted(false)
+        applyMute()
         sendVoiceState(false)
         sendVoiceStatus(message)
     }
 
     // Silencia o "bip" do reconhecedor enquanto o microfone está ligado.
-    private var muted = false
-    private fun setMuted(on: Boolean) {
-        if (muted == on) return
-        muted = on
+    // O volume de mídia só é silenciado quando a música não está tocando no celular.
+    private var phoneMusic = false
+    private var mutedStreams = emptySet<Int>()
+    private fun applyMute() {
         val am = getSystemService(AUDIO_SERVICE) as AudioManager
-        val dir = if (on) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
-        for (st in intArrayOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)) {
-            try { am.adjustStreamVolume(st, dir, 0) } catch (_: Exception) {}
-        }
+        val want = if (voiceWanted && resumed) {
+            if (phoneMusic) setOf(AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
+            else setOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)
+        } else emptySet()
+        for (st in mutedStreams - want) { try { am.adjustStreamVolume(st, AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) {} }
+        for (st in want - mutedStreams) { try { am.adjustStreamVolume(st, AudioManager.ADJUST_MUTE, 0) } catch (_: Exception) {} }
+        mutedStreams = want
     }
+    private fun setMuted(on: Boolean) { applyMute() }
 
     private fun sendVoiceState(on: Boolean) {
         runOnUiThread { if (::web.isInitialized) web.evaluateJavascript("window.onVoiceState && window.onVoiceState($on);", null) }
@@ -190,12 +209,39 @@ class MainActivity : Activity() {
             try { speech?.cancel() } catch (_: Exception) {}
             listening = false
         }
-        setMuted(false)
+        resumed = false
+        applyMute()
     }
 
     override fun onResume() {
         super.onResume()
-        if (voiceWanted) { setMuted(true); listenOnce() }
+        resumed = true
+        applyMute()
+        if (voiceWanted) listenOnce()
+    }
+
+    // Voltar/Home não encerram o jogo: ele continua em segundo plano. Use o botão "Encerrar app".
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { moveTaskToBack(true) }
+
+    private fun startGameService() {
+        try {
+            val i = Intent(this, GameService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        } catch (_: Exception) {}
+    }
+
+    private fun shutdownAll() {
+        voiceWanted = false
+        handler.removeCallbacks(restart)
+        try { speech?.cancel(); speech?.destroy() } catch (_: Exception) {}
+        phoneMusic = false
+        applyMute()
+        try { server?.stop() } catch (_: Exception) {}
+        server = null
+        try { stopService(Intent(this, GameService::class.java)) } catch (_: Exception) {}
+        finishAndRemoveTask()
+        handler.postDelayed({ Process.killProcess(Process.myPid()) }, 400)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -221,7 +267,6 @@ class MainActivity : Activity() {
         handler.removeCallbacks(restart)
         setMuted(false)
         try { speech?.destroy() } catch (_: Exception) {}
-        server?.stop()
         web.destroy()
         super.onDestroy()
     }

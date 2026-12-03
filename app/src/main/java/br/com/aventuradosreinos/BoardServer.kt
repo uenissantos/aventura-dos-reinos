@@ -14,6 +14,7 @@ class BoardServer(private val assets: AssetManager, private val port: Int = 8080
     private val state = AtomicReference("{\"players\":[],\"turn\":0,\"winner\":null}")
     private val running = AtomicBoolean(false)
     @Volatile private var socket: ServerSocket? = null
+    @Volatile var lastPoll: Long = 0L
 
     fun updateState(json: String) { state.set(json) }
 
@@ -60,7 +61,7 @@ class BoardServer(private val assets: AssetManager, private val port: Int = 8080
                 val output = BufferedOutputStream(s.getOutputStream())
                 when {
                     path == "/health" -> respond(output, "200 OK", "text/plain; charset=utf-8", "OK - Aventura dos Reinos servidor ativo".toByteArray())
-                    path == "/api/state" -> respond(output, "200 OK", "application/json; charset=utf-8", state.get().toByteArray(Charset.forName("UTF-8")), "Cache-Control: no-store\r\n")
+                    path == "/api/state" -> { lastPoll = System.currentTimeMillis(); respond(output, "200 OK", "application/json; charset=utf-8", state.get().toByteArray(Charset.forName("UTF-8")), "Cache-Control: no-store\r\n") }
                     else -> {
                         val asset = if (path == "/" || path == "/tv.html") "tv.html" else path.removePrefix("/")
                         if (asset.contains("..")) {
@@ -75,6 +76,7 @@ class BoardServer(private val assets: AssetManager, private val port: Int = 8080
                                     asset.endsWith(".png") -> "image/png"
                                     asset.endsWith(".jpg") -> "image/jpeg"
                                     asset.endsWith(".webp") -> "image/webp"
+                                    asset.endsWith(".mp3") -> "audio/mpeg"
                                     else -> "application/octet-stream"
                                 }
                                 respond(output, "200 OK", mime, bytes)
